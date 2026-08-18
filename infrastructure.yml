@@ -1,0 +1,401 @@
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: Week 4 AWS Infrastructure Automation Project
+
+Parameters:
+
+  DBPassword:
+    Type: String
+    Description: RDS database password
+    NoEcho: true
+    MinLength: 8
+    MaxLength: 41
+    AllowedPattern: '[a-zA-Z0-9]+'
+    ConstraintDescription: Password must be 8-41 alphanumeric characters.
+
+  DBUsername:
+    Type: String
+    Description: RDS database username
+    Default: admin
+    MinLength: 1
+    MaxLength: 16
+    AllowedPattern: '[a-zA-Z][a-zA-Z0-9]*'
+    ConstraintDescription: Username must start with a letter and contain only letters and numbers.
+
+  KeyPairName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Select an existing EC2 Key Pair
+
+Resources:
+
+  # --------------------------------------------------
+  # S3 BUCKET
+  # --------------------------------------------------
+
+  Week4S3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # --------------------------------------------------
+  # VPC
+  # --------------------------------------------------
+
+  Week4VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: Week4-VPC
+
+  # --------------------------------------------------
+  # INTERNET GATEWAY
+  # --------------------------------------------------
+
+  Week4InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: Week4-IGW
+
+  Week4VPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Week4VPC
+      InternetGatewayId: !Ref Week4InternetGateway
+
+  # --------------------------------------------------
+  # PUBLIC SUBNET 1
+  # --------------------------------------------------
+
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Week4VPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select
+        - 0
+        - !GetAZs ''
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: Week4-Public-Subnet-1
+
+  # --------------------------------------------------
+  # PUBLIC SUBNET 2
+  # --------------------------------------------------
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Week4VPC
+      CidrBlock: 10.0.2.0/24
+      AvailabilityZone: !Select
+        - 1
+        - !GetAZs ''
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: Week4-Public-Subnet-2
+
+  # --------------------------------------------------
+  # PRIVATE SUBNET 1
+  # --------------------------------------------------
+
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Week4VPC
+      CidrBlock: 10.0.3.0/24
+      AvailabilityZone: !Select
+        - 0
+        - !GetAZs ''
+      Tags:
+        - Key: Name
+          Value: Week4-Private-Subnet-1
+
+  # --------------------------------------------------
+  # PRIVATE SUBNET 2
+  # --------------------------------------------------
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Week4VPC
+      CidrBlock: 10.0.4.0/24
+      AvailabilityZone: !Select
+        - 1
+        - !GetAZs ''
+      Tags:
+        - Key: Name
+          Value: Week4-Private-Subnet-2
+
+  # --------------------------------------------------
+  # ROUTE TABLE
+  # --------------------------------------------------
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Week4VPC
+      Tags:
+        - Key: Name
+          Value: Week4-Public-RouteTable
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: Week4VPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Week4InternetGateway
+
+  PublicSubnet1RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet1
+
+  PublicSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      SubnetId: !Ref PublicSubnet2
+
+  # --------------------------------------------------
+  # EC2 SECURITY GROUP
+  # --------------------------------------------------
+
+  EC2SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for Week 4 EC2 instance
+      VpcId: !Ref Week4VPC
+
+      SecurityGroupIngress:
+
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0
+
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+      Tags:
+        - Key: Name
+          Value: Week4-EC2-SG
+
+  # --------------------------------------------------
+  # RDS SECURITY GROUP
+  # --------------------------------------------------
+
+  RDSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for Week 4 RDS database
+      VpcId: !Ref Week4VPC
+
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref EC2SecurityGroup
+
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+      Tags:
+        - Key: Name
+          Value: Week4-RDS-SG
+
+  # --------------------------------------------------
+  # IAM ROLE FOR EC2
+  # --------------------------------------------------
+
+  EC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub Week4-EC2-Role-${AWS::AccountId}
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess
+
+      Tags:
+        - Key: Name
+          Value: Week4-EC2-Role
+
+  # --------------------------------------------------
+  # INSTANCE PROFILE
+  # --------------------------------------------------
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2Role
+
+  # --------------------------------------------------
+  # EC2 INSTANCE
+  # --------------------------------------------------
+
+  Week4EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t3.micro
+
+      ImageId: '{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}'
+
+      KeyName: !Ref KeyPairName
+
+      SubnetId: !Ref PublicSubnet1
+
+      SecurityGroupIds:
+        - !Ref EC2SecurityGroup
+
+      IamInstanceProfile: !Ref EC2InstanceProfile
+
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          dnf update -y
+          dnf install -y httpd
+          systemctl enable httpd
+          systemctl start httpd
+
+          echo "<html>
+          <head>
+          <title>Week 4 AWS Infrastructure</title>
+          </head>
+          <body>
+          <h1>Week 4 Infrastructure Automation Project</h1>
+          <p>EC2 instance created successfully using CloudFormation.</p>
+          </body>
+          </html>" > /var/www/html/index.html
+
+      Tags:
+        - Key: Name
+          Value: Week4-EC2
+
+  # --------------------------------------------------
+  # RDS SUBNET GROUP
+  # --------------------------------------------------
+
+  RDSSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subnet group for Week 4 RDS
+      SubnetIds:
+        - !Ref PrivateSubnet1
+        - !Ref PrivateSubnet2
+
+      Tags:
+        - Key: Name
+          Value: Week4-RDS-SubnetGroup
+
+  # --------------------------------------------------
+  # RDS DATABASE
+  # --------------------------------------------------
+
+  Week4RDSDatabase:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: week4-rds-database
+
+      DBInstanceClass: db.t3.micro
+
+      Engine: mysql
+
+      EngineVersion: '8.0'
+
+      AllocatedStorage: 20
+
+      StorageType: gp3
+
+      DBName: week4db
+
+      MasterUsername: !Ref DBUsername
+
+      MasterUserPassword: !Ref DBPassword
+
+      DBSubnetGroupName: !Ref RDSSubnetGroup
+
+      VPCSecurityGroups:
+        - !GetAtt RDSSecurityGroup.GroupId
+
+      PubliclyAccessible: false
+
+      BackupRetentionPeriod: 0
+
+      MultiAZ: false
+
+      DeletionProtection: false
+
+      Tags:
+        - Key: Name
+          Value: Week4-RDS
+
+Outputs:
+
+  S3BucketName:
+    Description: Name of the S3 bucket created by CloudFormation
+    Value: !Ref Week4S3Bucket
+
+  S3BucketArn:
+    Description: ARN of the S3 bucket
+    Value: !GetAtt Week4S3Bucket.Arn
+
+  VPCId:
+    Description: ID of the VPC
+    Value: !Ref Week4VPC
+
+  EC2InstanceId:
+    Description: ID of the EC2 instance
+    Value: !Ref Week4EC2Instance
+
+  EC2PublicIP:
+    Description: Public IP address of EC2
+    Value: !GetAtt Week4EC2Instance.PublicIp
+
+  EC2PublicDNS:
+    Description: Public DNS name of EC2
+    Value: !GetAtt Week4EC2Instance.PublicDnsName
+
+  RDSEndpoint:
+    Description: RDS database endpoint
+    Value: !GetAtt Week4RDSDatabase.Endpoint.Address
+
+  RDSPort:
+    Description: RDS database port
+    Value: !GetAtt Week4RDSDatabase.Endpoint.Port
